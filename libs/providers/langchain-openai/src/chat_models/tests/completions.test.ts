@@ -21,6 +21,32 @@ describe("ChatOpenAICompletions constructor", () => {
   });
 });
 
+describe("ChatOpenAICompletions invocationParams", () => {
+  it("nests a Responses-style function tool_choice", () => {
+    const model = new ChatOpenAICompletions({
+      model: "gpt-4o",
+      apiKey: "test-key",
+    });
+    const params = model.invocationParams({
+      tools: [
+        {
+          type: "function",
+          function: {
+            name: "lookup",
+            parameters: { type: "object", properties: {} },
+          },
+        },
+      ],
+      tool_choice: { type: "function", name: "lookup" },
+    });
+
+    expect(params.tool_choice).toEqual({
+      type: "function",
+      function: { name: "lookup" },
+    });
+  });
+});
+
 describe("ChatOpenAICompletions streaming usage_metadata callback", () => {
   it("should call handleLLMNewToken for the usage chunk", async () => {
     const model = new ChatOpenAICompletions({

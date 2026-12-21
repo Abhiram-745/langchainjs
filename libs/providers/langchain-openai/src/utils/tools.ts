@@ -193,6 +193,7 @@ export function formatToOpenAIAssistantTool(
 
 export type OpenAIToolChoice =
   | OpenAIClient.ChatCompletionToolChoiceOption
+  | OpenAIClient.Responses.ToolChoiceFunction
   | "any"
   | string;
 
@@ -227,6 +228,8 @@ export function formatToOpenAIToolChoice(
         name: toolChoice,
       },
     };
+  } else if (toolChoice.type === "function" && !("function" in toolChoice)) {
+    return { type: "function", function: { name: toolChoice.name } };
   } else {
     return toolChoice;
   }
