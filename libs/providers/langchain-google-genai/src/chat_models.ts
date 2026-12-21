@@ -1065,8 +1065,8 @@ export class ChatGoogleGenerativeAI
       }
     );
 
-    let usageMetadata: UsageMetadata | undefined;
     // Keep prior cumulative counts for calculating token deltas while streaming
+    const prevInputDetails = new Map<string, number>();
     let prevPromptTokenCount = 0;
     let prevCandidatesTokenCount = 0;
     let prevTotalTokenCount = 0;
@@ -1075,6 +1075,7 @@ export class ChatGoogleGenerativeAI
       if (options.signal?.aborted) {
         return;
       }
+      let usageMetadata: UsageMetadata | undefined;
       if (
         "usageMetadata" in response &&
         response.usageMetadata !== undefined &&
@@ -1110,6 +1111,19 @@ export class ChatGoogleGenerativeAI
           newTotalTokenCount - prevTotalTokenCount
         );
         prevTotalTokenCount = newTotalTokenCount;
+
+        // Cache reads and long-context counts are cumulative too.
+        if (usageMetadata.input_token_details) {
+          usageMetadata.input_token_details = Object.fromEntries(
+            Object.entries(usageMetadata.input_token_details).map(
+              ([key, count]) => {
+                const previous = prevInputDetails.get(key) ?? 0;
+                prevInputDetails.set(key, count);
+                return [key, Math.max(0, count - previous)];
+              }
+            )
+          );
+        }
       }
 
       const chunk = convertResponseContentToChatGenerationChunk(response, {

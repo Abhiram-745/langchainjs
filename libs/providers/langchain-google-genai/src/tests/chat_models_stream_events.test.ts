@@ -83,10 +83,13 @@ function geminiUsageStream() {
   })();
 }
 
-function mockGoogleGenAI(stream: AsyncIterable<Record<string, unknown>>) {
+function mockGoogleGenAI(
+  stream: AsyncIterable<Record<string, unknown>>,
+  modelName = "gemini-2.0-flash"
+) {
   const model = new ChatGoogleGenerativeAI({
     apiKey: "fake-key",
-    model: "gemini-2.0-flash",
+    model: modelName,
   });
   vi.spyOn(getTestClient(model), "generateContentStream").mockResolvedValue({
     stream,
@@ -96,6 +99,68 @@ function mockGoogleGenAI(stream: AsyncIterable<Record<string, unknown>>) {
 
 afterEach(() => {
   vi.restoreAllMocks();
+});
+
+describe("streaming usage metadata", () => {
+  test("reports cache_read deltas on individual preview chunks", async () => {
+    async function* stream() {
+      for (const count of [218_000, 219_000, 219_000]) {
+        yield {
+          candidates: [{ content: { parts: [{ text: "part" }] } }],
+          usageMetadata: {
+            promptTokenCount: 220_000,
+            cachedContentTokenCount: count,
+          },
+        };
+      }
+    }
+
+    const model = mockGoogleGenAI(stream(), "gemini-3-pro-preview");
+    const details = [];
+    for await (const chunk of await model.stream("Hello")) {
+      details.push(chunk.usage_metadata?.input_token_details);
+    }
+    // Only cache_read is asserted: the over_200k fields are fixed separately in #12353.
+    expect(details.map((d) => d?.cache_read)).toEqual([218_000, 1_000, 0]);
+  });
+
+  test.each([false, true])(
+    "counts cumulative usage once (missing middle usage %s)",
+    async (skipMiddle) => {
+      const prompt = 20_000;
+      const cached = 18_000;
+      async function* stream() {
+        for (const count of [5, 10, 15]) {
+          const candidates = [{ content: { parts: [{ text: "part" }] } }];
+          if (skipMiddle && count === 10) {
+            yield { candidates };
+          } else {
+            yield {
+              candidates,
+              usageMetadata: {
+                promptTokenCount: prompt,
+                cachedContentTokenCount: cached,
+                candidatesTokenCount: count,
+                totalTokenCount: prompt + count,
+              },
+            };
+          }
+        }
+      }
+
+      const model = mockGoogleGenAI(stream());
+      model.streaming = true;
+      const reply = await model.invoke("Hello");
+      expect(reply.usage_metadata).toMatchObject({
+        input_tokens: prompt,
+        output_tokens: 15,
+        total_tokens: prompt + 15,
+        input_token_details: {
+          cache_read: cached,
+        },
+      });
+    }
+  );
 });
 
 describe("ChatGoogleGenerativeAI.streamEvents", () => {
